@@ -1,0 +1,8 @@
+.venv/
+.idea/
+__pycache__/
+*.pyc
+profiles.json
+known_faces/*
+!known_faces/.gitkeep
+captures/

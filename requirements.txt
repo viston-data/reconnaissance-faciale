@@ -1,0 +1,8 @@
+numpy
+pillow
+opencv-python
+pyttsx3
+click
+setuptools<81
+dlib-bin
+face_recognition_models

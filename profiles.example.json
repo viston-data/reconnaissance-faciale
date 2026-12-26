@@ -1,0 +1,9 @@
+{
+  "jean": {
+    "nom": "Dupont",
+    "prenom": "Jean",
+    "matricule": "0000",
+    "sexe": "M",
+    "profession": "Étudiant"
+  }
+}
