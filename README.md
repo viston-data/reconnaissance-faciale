@@ -17,3 +17,6 @@ pip install --no-deps face_recognition
 1. Ajoutez des photos dans `known_faces/`.
 2. Copiez `profiles.example.json` en `profiles.json` et complétez-le.
 3. Lancez `python main.py` (touche `q` ou Échap pour quitter).
+
+## Auteurs
+- Viston Prinsley NDOUKOULOU ([viston-data](https://github.com/viston-data))
