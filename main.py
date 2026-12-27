@@ -34,7 +34,7 @@ FRAME_SCALE = 0.25
 TRAITEMENT_TOUS_LES_N_FRAMES = 3
 
 # Valeur typique = 0.6 selon la doc; plus bas = plus strict.
-TOLERANCE = 0.55
+TOLERANCE = 0.70
 
 TAILLE_FENETRE_STABLE = 10
 MIN_MATCH_STABLES = 5
@@ -253,7 +253,7 @@ def dessiner_panneau_identite(image, etat, profil, confiance):
 
     donnees = [
         ("Nom", profil.get("nom", "-")),
-        ("Prenom", profil.get("prenom", "-")),
+        ("Prénom", profil.get("prenom", "-")),
         ("Matricule", profil.get("matricule", "-")),
         ("Sexe", profil.get("sexe", "-")),
         ("Profession", profil.get("profession", "-"))
@@ -269,12 +269,12 @@ def dessiner_panneau_identite(image, etat, profil, confiance):
     dessiner_barre_progression(image, x1 + 20, y + 30, largeur - 60, 18, confiance / 100.0, couleur_etat)
     ecrire_texte(image, f"{confiance}%", (x2 - 92, y + 46), COULEUR_BLANC, 0.62, 1)
 
-    ecrire_texte(image, "Canaux systeme", (x1 + 20, y + 92), COULEUR_TEAL, 0.55, 1)
+    ecrire_texte(image, "Canaux système", (x1 + 20, y + 92), COULEUR_TEAL, 0.55, 1)
     etats = [
         ("Camera", True),
         ("Base faciale", True),
         ("Annonce vocale", True),
-        ("Alerte securite", True)
+        ("Alerte securité", True)
     ]
     yy = y + 122
     for nom, ok in etats:
@@ -330,31 +330,16 @@ def creer_moteur_tts():
 
     return moteur
 
+stop_voix = threading.Event()
 
-def travailleur_tts():
-    moteur = creer_moteur_tts()
-    while True:
-        item = file_tts.get()
-        if item is None:
-            break
+
+def couper_voix():
+    while not file_tts.empty():
         try:
-            if isinstance(item, dict):
-                texte = item.get("texte", "")
-                interruption = item.get("interruption", False)
-                if interruption:
-                    try:
-                        moteur.stop()
-                    except Exception:
-                        pass
-                if texte:
-                    moteur.say(texte)
-                    moteur.runAndWait()
-            elif isinstance(item, str):
-                moteur.say(item)
-                moteur.runAndWait()
-        except Exception:
-            pass
-        file_tts.task_done()
+            file_tts.get_nowait()
+        except queue.Empty:
+            break
+    stop_voix.set()
 
 
 def travailleur_tts():
@@ -363,8 +348,8 @@ def travailleur_tts():
 
     pythoncom.CoInitialize()
     voix = win32com.client.Dispatch("SAPI.SpVoice")
+    voix.Rate = 4
 
-    # Choisir une voix française si elle est installée
     voix_fr = voix.GetVoices("Language=40C")
     if voix_fr.Count > 0:
         voix.Voice = voix_fr.Item(0)
@@ -374,11 +359,15 @@ def travailleur_tts():
         if item is None:
             break
         try:
-            voix.Speak(item["texte"])
+            stop_voix.clear()
+            phrase = f'<pitch middle="-4">{item["texte"]}</pitch>'
+            voix.Speak(phrase, 1 | 8)  # sans bloquer, avec réglage de tonalité
+            while not voix.WaitUntilDone(50):
+                if stop_voix.is_set():
+                    voix.Speak("", 3)  # coupe la phrase en cours
+                    break
         except Exception as e:
             print(f"[ERREUR] Voix : {e}")
-        file_tts.task_done()
-        
 
 def parler(texte, interruption=False):
     if texte:
@@ -402,7 +391,7 @@ def charger_visages_connus():
                     encodages.append(encs[0])
                     noms.append(os.path.splitext(fichier)[0].strip().lower())
                 else:
-                    print(f"[INFO] Aucun visage detecte dans {fichier}")
+                    print(f"[INFO] Aucun visage detecté dans {fichier}")
             except Exception as e:
                 print(f"[ERREUR] Chargement {fichier}: {e}")
 
@@ -426,24 +415,24 @@ def construire_annonce_identite(profil):
     sexe = str(profil.get("sexe", "")).strip()
     profession = str(profil.get("profession", "")).strip()
 
-    segments = ["Identification confirmee."]
+    segments = ["Identification confirmée."]
     nom_complet = f"{nom} {prenom}".strip()
 
     if nom_complet:
-        segments.append(f"Nom et prenom : {nom_complet}.")
+        segments.append(f"Nom et prénom : {nom_complet}.")
     if matricule and matricule != "-":
         segments.append(f"Matricule : {matricule}.")
     if sexe and sexe != "-":
         segments.append(f"Sexe : {sexe}.")
     if profession and profession != "-":
         segments.append(f"Profession : {profession}.")
-    segments.append("Acces autorise.")
+    segments.append("Accès autorisé.")
 
     return " ".join(segments)
 
 
 def construire_annonce_inconnu():
-    return "Alerte securite. Visage inconnu detecte. Acces non autorise."
+    return "Alerte securité. Visage inconnu détecté. Accès non autorisé."
 
 
 # =========================================================
@@ -493,13 +482,16 @@ def main():
     confiance_affichee = 0
 
     journal = deque(maxlen=10)
-    journal.append("Systeme premium initialise avec succes.")
+    journal.append("Système premium initialisé avec succès.")
 
     dernier_temps_annonce = 0.0
     dernier_temps_alerte = 0.0
     derniere_personne_annoncee = None
     memoire_jusqua = 0.0
-    deja_annoce = set()
+    nb_alertes = 0
+    inconnu_depuis = None
+    deja_annonces = set()
+    dernier_visage_vu = 0.0
 
     jouer_son(SON_DEMARRAGE)
     parler(construire_annonce_demarrage(), interruption=True)
@@ -554,6 +546,7 @@ def main():
             distances_detectees = distances_temp
 
             if noms_detectes:
+                dernier_visage_vu = maintenant
                 historique_reconnaissance.extend(noms_detectes)
                 compte = Counter(historique_reconnaissance)
                 nom_stable, nb_stable = compte.most_common(1)[0]
@@ -561,14 +554,20 @@ def main():
                 if nom_stable != "unknown" and nb_stable >= MIN_MATCH_STABLES:
                     profil_affiche = obtenir_profil(nom_stable, profils)
                     etat_affiche = "IDENTITE CONFIRMEE"
+                    
+                    inconnu_depuis = None
+                    if nb_alertes > 0:
+                        couper_voix()
+                        arreter_son()
+                    nb_alertes = 0
 
                     idx = noms_detectes.index(nom_stable) if nom_stable in noms_detectes else 0
                     dist = distances_detectees[idx] if idx < len(distances_detectees) else None
                     confiance_affichee = confiance_depuis_distance(dist)
                     memoire_jusqua = maintenant + MEMO_RECONNAISSANCE_SECONDES
 
-                    if nom_stable not in deja_annoce:
-                        deja_annoce.add(nom_stable)
+                    if nom_stable not in deja_annonces:
+                        deja_annonces.add(nom_stable)
                         arreter_son()
                         jouer_son(SON_VALIDATION)
                         parler(construire_annonce_identite(profil_affiche), interruption=True)
@@ -591,7 +590,16 @@ def main():
                             "profession": "-"
                         }
 
-                        if (maintenant - dernier_temps_alerte) > DELAI_ALERTE_INCONNU:
+                        if any(n != "unknown" for n in noms_detectes):
+                            inconnu_depuis = None
+                        elif inconnu_depuis is None:
+                            inconnu_depuis = maintenant
+
+                        if (inconnu_depuis is not None
+                                and maintenant - inconnu_depuis >= 3.0
+                                and nb_alertes < 3
+                                and maintenant - dernier_temps_alerte > DELAI_ALERTE_INCONNU):
+                            nb_alertes += 1
                             arreter_son()
                             jouer_son(SON_ALERTE)
                             parler(construire_annonce_inconnu(), interruption=True)
@@ -610,6 +618,12 @@ def main():
                         "profession": "-"
                     }
 
+        if (deja_annonces or nb_alertes) and time.time() - dernier_visage_vu > 2.0:
+            deja_annonces.clear()
+            historique_reconnaissance.clear()
+            nb_alertes = 0
+            inconnu_depuis = None
+            
         # ===== Interface =====
         dessiner_grille(frame)
         dessiner_entete(frame)
