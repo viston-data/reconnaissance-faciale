@@ -20,3 +20,4 @@ pip install --no-deps face_recognition
 
 ## Auteurs
 - Viston Prinsley NDOUKOULOU ([viston-data](https://github.com/viston-data))
+- Nom du premier ami: ONKOUO Emmanuel Fils ([the-legend6](https://github.com/the-legend6))
